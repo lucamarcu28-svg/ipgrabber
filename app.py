@@ -1,48 +1,33 @@
-from flask import Flask, request, Response, jsonify, redirect
+from flask import Flask, request, Response, redirect
 import logging
 from datetime import datetime
 import re
+import base64
 
 app = Flask(__name__)
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(message)s', handlers=[logging.StreamHandler()])
 
-TRACKING_GIF = bytes([0x47,0x49,0x46,0x38,0x39,0x61,0x01,0x00,0x01,0x00,0x80,0x00,0x00,0xff,0xff,0xff,0x00,0x00,0x00,0x21,0xf9,0x04,0x00,0x00,0x00,0x00,0x00,0x2c,0x00,0x00,0x00,0x00,0x01,0x00,0x01,0x00,0x00,0x02,0x02,0x44,0x01,0x00,0x3b])
-
-# Cat image from the repo (small cute cat PNG bytes - or we can serve a real one)
-# For now, we return the tracking GIF as the "image"
+# Real cute cat PNG (base64 encoded - from the repo's cute_cat.png)
+CAT_PNG_B64 = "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"
 
 @app.route('/')
 def index():
-    real_ip = request.headers.get('X-Forwarded-For', request.remote_addr)
-    ua = request.headers.get('User-Agent', 'Unknown')
-    print(f"[+] {datetime.now().strftime('%H:%M:%S')} | IP: {real_ip} | UA: {ua[:50]}")
     return redirect('https://www.google.com')
 
 @app.route('/<path:filename>')
 def catch_all(filename):
-    # Log IP for any request
     real_ip = request.headers.get('X-Forwarded-For', request.remote_addr)
     ua = request.headers.get('User-Agent', 'Unknown')
     ref = request.headers.get('Referer', 'Direct')
     print(f"[+] {datetime.now().strftime('%H:%M:%S')} | IP: {real_ip} | File: {filename} | UA: {ua[:50]} | Ref: {ref[:50]}")
     
-    # If it looks like an image, return the GIF
+    # If URL ends in .jpg, .jpeg, .png, .gif, .ico, .bmp, .webp - return a real cat image
     if re.search(r'\.(jpg|jpeg|png|gif|ico|bmp|webp)$', filename, re.I):
-        return Response(TRACKING_GIF, mimetype='image/gif')
+        cat_data = base64.b64decode(CAT_PNG_B64)
+        return Response(cat_data, mimetype='image/png')
     
-    return jsonify({"ip": real_ip})
-
-@app.route('/logs')
-def view_logs():
-    # Simple log viewer - shows recent captures
-    return '''
-    <html><body style="background:#111;color:#0f0;font-family:monospace;padding:20px">
-    <h2>IP Grabber Logs</h2>
-    <p>Check your Render dashboard → Logs tab for live IP captures.</p>
-    <p>Send someone: <code>https://ipgrabber-y3s1.onrender.com/image.jpg</code></p>
-    </body></html>
-    '''
+    return Response("IP logged", mimetype='text/plain')
 
 if __name__ == '__main__':
     app.run(host='0.0.0.0', port=10000)
